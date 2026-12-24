@@ -1,4 +1,4 @@
-"""Draws app.ico (enabled) and off.ico (paused). Run: python assets/make_icons.py"""
+"""Draws app.ico (enabled), off.ico (paused) and icon.png. Run: python assets/make_icons.py"""
 import io, struct, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
@@ -73,6 +73,7 @@ for name, theme in THEMES.items():
     images = [draw(s, theme) for s in SIZES]
     write_ico(here / f"{name}.ico", images)
     sheets.append(images)
+    if name == "app": images[-1].save(here / "icon.png")  # for the README
 if len(sys.argv) > 1:  # optional preview sheet
     sheet = Image.new("RGB", (1000, 640), (32, 32, 32))
     ImageDraw.Draw(sheet).rectangle([0, 320, 1000, 640], fill=(240, 240, 240))
