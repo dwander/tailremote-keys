@@ -2,10 +2,13 @@
 /// Runs on its own thread: network calls must never delay the keyboard hook.
 sealed class WindowFitter
 {
+    const int TickMs = 250, SettleTicks = 6;
     const int ScrollbarCssPixels = 12; // web/style.css
     readonly HostStatus status;
     readonly Dictionary<nint, (int W, int H)> fitted = new(); // last remote size each window was fitted to
     readonly Dictionary<nint, Native.RECT> recheck = new();   // windows to fit once more after a resolution change
+    readonly Dictionary<nint, Native.RECT> placed = new();    // window rectangle right after the last fit
+    readonly Dictionary<nint, int> covering = new();          // maximized or full screen windows -> ticks left to settle
     readonly AutoResetEvent wake = new(false);
     readonly int pollMs;
     volatile bool manual;
@@ -26,15 +29,50 @@ sealed class WindowFitter
 
     void Run()
     {
+        long nextPoll = 0;
         while (true)
         {
-            wake.WaitOne(pollMs);
-            bool now = manual;
-            manual = false;
-            if (now) RunManual();
-            else if (auto) foreach (nint hwnd in ViewerWindow.FindAll()) Fit(hwnd, false);
-            foreach (nint gone in fitted.Keys.Where(h => !Native.IsWindow(h)).ToArray()) { fitted.Remove(gone); recheck.Remove(gone); }
+            wake.WaitOne(TickMs);
+            if (manual) { manual = false; RunManual(); }
+            else if (auto)
+            {
+                RefitReturning();
+                if (Environment.TickCount64 >= nextPoll)
+                {
+                    foreach (nint hwnd in ViewerWindow.FindAll()) Fit(hwnd, false);
+                    nextPoll = Environment.TickCount64 + pollMs;
+                }
+            }
+            foreach (nint gone in fitted.Keys.Where(h => !Native.IsWindow(h)).ToArray())
+            {
+                fitted.Remove(gone); recheck.Remove(gone); placed.Remove(gone); covering.Remove(gone);
+            }
         }
+    }
+
+    /// Coming back from full screen or maximized shrinks the page in one jump, which leaves the stale
+    /// scrollbars described at Resize even though the window has its old size again.
+    void RefitReturning()
+    {
+        foreach (var (hwnd, size) in fitted.ToArray())
+        {
+            if (!Native.IsWindow(hwnd) || Native.IsIconic(hwnd)) continue;
+            if (Native.IsZoomed(hwnd) || IsFullscreen(hwnd)) { covering[hwnd] = SettleTicks; continue; }
+            if (!covering.TryGetValue(hwnd, out int left)) continue;
+            // Allow for the restore animation. If it never gets back to our size, the user chose another one.
+            if (--left > 0) covering[hwnd] = left; else covering.Remove(hwnd);
+            if (left == SettleTicks - 1 || !HasSize(hwnd, placed)) continue;
+            covering.Remove(hwnd);
+            if (Resize(hwnd, size.W, size.H)) Remember(hwnd, placed);
+        }
+    }
+
+    static bool HasSize(nint hwnd, Dictionary<nint, Native.RECT> sizes) =>
+        sizes.TryGetValue(hwnd, out var r) && Native.GetWindowRect(hwnd, out var now) && now.Width == r.Width && now.Height == r.Height;
+
+    static void Remember(nint hwnd, Dictionary<nint, Native.RECT> sizes)
+    {
+        if (Native.GetWindowRect(hwnd, out var r)) sizes[hwnd] = r;
     }
 
     void RunManual()
@@ -73,12 +111,13 @@ sealed class WindowFitter
         var size = (W: display.PixelWidth * k, H: display.PixelHeight * k);
         bool known = fitted.TryGetValue(hwnd, out var last);
         // The stream can switch resolution after the window did, so repeat once unless the user resized it.
-        bool again = recheck.Remove(hwnd, out var left) && Native.GetWindowRect(hwnd, out var current)
-            && current.Width == left.Width && current.Height == left.Height;
+        bool again = HasSize(hwnd, recheck);
+        recheck.Remove(hwnd);
         if (!force && !again && known && last == size) return null;
         if (!Resize(hwnd, size.W, size.H)) return "원격 창의 크기를 바꾸지 못했습니다.";
         fitted[hwnd] = size;
-        if (known && last != size && Native.GetWindowRect(hwnd, out var final)) recheck[hwnd] = final;
+        Remember(hwnd, placed);
+        if (known && last != size) Remember(hwnd, recheck);
         return null;
     }
 

@@ -19,6 +19,8 @@ async function poll() {
   current = key;
   setTimeout(() => { hostScale = d.pixelWidth / d.width; canvas.width = d.pixelWidth; canvas.height = d.pixelHeight; }, delay);
 }
+// A click toggles full screen the way the viewer's button does.
+stage.addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : document.getElementById('viewer').requestFullscreen());
 poll(); setInterval(poll, 200);
 setInterval(() => fetch('/layout', { method: 'POST', body: JSON.stringify({
   barV: stage.offsetWidth - stage.clientWidth, barH: stage.offsetHeight - stage.clientHeight,

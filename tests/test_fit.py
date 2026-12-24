@@ -30,6 +30,17 @@ def expect_fit(name, width, height, seconds=9):
         return good and time.time() - since[0] > 1.5
     results.check(name, until(settled, seconds), f"page {page_size(hwnd)}, {layout}")
 
+def toggle_fullscreen():
+    before = size(hwnd)
+    session.focus()
+    user32.PostMessageW(hwnd, WM_LBUTTONDOWN, 1, (300 << 16) | 300); time.sleep(.05)
+    user32.PostMessageW(hwnd, WM_LBUTTONUP, 0, (300 << 16) | 300)
+    return until(lambda: size(hwnd) != before, 3)
+
+def visit_fullscreen(seconds):
+    entered = toggle_fullscreen(); time.sleep(seconds)
+    results.check(f"  (full screen for {seconds}s and back)", toggle_fullscreen() and entered, size(hwnd))
+
 def user_resize():
     user32.SetWindowPos(hwnd, 0, 0, 0, 1000, 800, KEEP_SIZE)
 
@@ -40,7 +51,10 @@ with Session("FitTest", get, layout.update, window="2097,1364") as session:
     hwnd = session.hwnd
     session.start_app()
     expect_fit("new window fits without scrollbars", 1920, 1200)
-    user_resize(); time.sleep(2.5)
+    visit_fullscreen(1.5); expect_fit("back from full screen", 1920, 1200, 5)
+    visit_fullscreen(.6); expect_fit("back from a short full screen", 1920, 1200, 5)
+    user32.ShowWindow(hwnd, 3); time.sleep(1); user32.ShowWindow(hwnd, 9); expect_fit("back from maximized", 1920, 1200, 5)
+    user_resize(); time.sleep(.5); visit_fullscreen(1); time.sleep(2.5)
     results.check("a size chosen by the user is kept", size(hwnd) == (1000, 800), size(hwnd))
     set_mac(1680, 1680, 1050); expect_fit("resolution change", 1680, 1050)
     work = W.RECT(); user32.SystemParametersInfoW(0x30, 0, C.byref(work), 0)
