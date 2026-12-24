@@ -90,6 +90,7 @@ def stress(seconds=25):
     results.check(f"stress: {rounds} fast rounds in order", rounds > 0 and bad == 0, f"{bad} bad")
 
 with session:
+    if not until(session.focus, 3): sys.exit("ABORTED: the test window could not take the focus. Nothing was tested; run it again.")
     session.start_app(); time.sleep(1.5)
     try:
         case("Alt+V -> Cmd+V", lambda: press(*chord(ALT, V)), during("meta", "+MetaLeft +KeyV -KeyV -MetaLeft"))
