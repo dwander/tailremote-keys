@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- The viewer's real stylesheet and 1:1 layout code around a fake video stream. -->
+<meta charset="utf-8"><title>FitTest · TailRemote</title><link rel="stylesheet" href="/style.css">
+<body class="view-mode"><main id="viewer"><div id="stage"><div id="desktopExtent" hidden></div>
+<video id="screen" autoplay muted playsinline></video></div></main>
+<script type="module">
+import { createDesktopView } from '/zoom.js';
+const stage = document.getElementById('stage'), video = document.getElementById('screen');
+const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+let hostScale = 1, current = '';
+createDesktopView(stage, video, document.getElementById('desktopExtent'), () => hostScale).setViewMode('actual');
+canvas.width = 1920; canvas.height = 1200;
+video.srcObject = canvas.captureStream(30);
+setInterval(() => { ctx.fillStyle = `hsl(${Math.random() * 360} 50% 50%)`; ctx.fillRect(0, 0, canvas.width, canvas.height); }, 33);
+async function poll() {
+  const d = (await (await fetch('/api/status')).json()).displays[0], key = d.pixelWidth + 'x' + d.pixelHeight;
+  if (key === current) return;
+  const delay = current ? 400 : 0; // the real stream changes size a little after the display does
+  current = key;
+  setTimeout(() => { hostScale = d.pixelWidth / d.width; canvas.width = d.pixelWidth; canvas.height = d.pixelHeight; }, delay);
+}
+poll(); setInterval(poll, 200);
+setInterval(() => fetch('/layout', { method: 'POST', body: JSON.stringify({
+  barV: stage.offsetWidth - stage.clientWidth, barH: stage.offsetHeight - stage.clientHeight,
+  video: [video.videoWidth, video.videoHeight] }) }), 100);
+</script>

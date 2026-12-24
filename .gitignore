@@ -2,3 +2,4 @@ bin/
 obj/
 publish/
 testbuild/
+__pycache__/
